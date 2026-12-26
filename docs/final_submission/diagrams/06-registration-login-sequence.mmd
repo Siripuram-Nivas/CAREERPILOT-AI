@@ -1,0 +1,13 @@
+sequenceDiagram
+  participant B as Browser
+  participant F as FastAPI
+  participant M as MongoDB
+  B->>F: POST /auth/register {profile fields}
+  F->>M: unique email check + insert user (bcrypt) + profile
+  F-->>B: 201 access JWT + Set-Cookie refresh (HttpOnly)
+  B->>F: POST /auth/refresh (cookie + CSRF header)
+  F->>M: lookup hash, expire?, rotate (reuse = revoke all)
+  F-->>B: new access JWT + rotated cookie
+  B->>F: POST /auth/logout (Bearer + CSRF)
+  F->>M: version bump + revoke refresh tokens
+  F-->>B: 200 + cookie cleared

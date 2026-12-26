@@ -1,0 +1,33 @@
+# Local full-stack rehearsal (Atlas/manual Mongo via backend/.env).
+# Usage: docker compose up --build   (frontend http://localhost:5173 -> api http://localhost:8000)
+# Production: set COOKIE_SECURE=true + COOKIE_SAMESITE as appropriate behind HTTPS,
+# and prefer same-origin proxying (see docs/DEPLOYMENT_HARDENING.md).
+services:
+  backend:
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      CHROMA_PERSIST_DIRECTORY: /data/chroma
+    ports:
+      - "8000:8000"
+    volumes:
+      - chroma_data:/data/chroma
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/live', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: http://localhost:8000
+    ports:
+      - "5173:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  chroma_data:

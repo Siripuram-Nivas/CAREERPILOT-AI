@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #f8f7f0;
+  --color-primary: #166534;
+  --color-primary-dark: #14532d;
+  --color-accent: #a7f3d0;
+  --color-ink: #202923;
+  --color-muted: #5c6d64; /* darkened 1 step from approved #718078 for WCAG AA small-text contrast (Phase 6 a11y) */
+  --color-card: #ffffff;
+  --color-border: #e5e7eb;
+  --color-success: #dcfce7;
+  --color-warning: #fef3c7;
+  --color-error: #fee2e2;
+  --font-sans: "Inter", ui-sans-system, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-system, sans-serif;
+  --radius-card: 16px;
+}
+
+html {
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  background: var(--color-bg);
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.card {
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgb(32 41 35 / 0.04);
+}

@@ -1,0 +1,10 @@
+sequenceDiagram
+  participant B as Browser
+  participant F as FastAPI
+  participant M as MongoDB
+  B->>F: POST /roadmaps/generate {career, hours}
+  F->>M: load career doc + own profile proficiency
+  F->>F: skip mastered tasks; Kahn topo-sort; phases/milestones
+  F->>F: weekly capacity scheduling
+  F->>M: insert roadmap + set profile.current_roadmap_id
+  F-->>B: roadmap + phases + schedule

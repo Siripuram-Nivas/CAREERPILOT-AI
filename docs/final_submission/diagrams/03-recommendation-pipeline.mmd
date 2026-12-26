@@ -1,0 +1,7 @@
+flowchart TD
+  P[Student profile<br/>skills · prefs · evidence] --> S1[1. Profile analysis]
+  S1 --> S2[2. Rule-based skill matching<br/>weighted ratio score]
+  S2 --> S3[3. Prerequisite analysis<br/>gap priority scores]
+  S3 --> S4[4. RAG retrieval<br/>Coach chat only]
+  S4 --> S5[5. Explainable ranking<br/>compatibility + breakdown]
+  S5 --> H[(recommendation_history)]

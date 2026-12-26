@@ -1,0 +1,12 @@
+erDiagram
+  users ||--|| student_profiles : "1:1 (user_id unique)"
+  users ||--o{ assessments : owns
+  users ||--o{ roadmaps : owns
+  users ||--o{ progress : owns
+  users ||--o{ recommendation_history : owns
+  users ||--o{ refresh_tokens : owns
+  careers ||--o{ skills : "required_skills[] (skill_id)"
+  skills }o--o{ skills : "prerequisite_skills[]"
+  roadmaps ||--o{ progress : "task_id references (embedded tasks[])"
+  careers { string career_id PK string title string description }
+  skills { string skill_id PK string category string[] prerequisite_skills }

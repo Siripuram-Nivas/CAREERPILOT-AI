@@ -1,0 +1,1 @@
+# C:\Users\sirip\OneDrive\Desktop\New folder\FAI\CAREERPILOT AI\backend\app\ai_engine\planning package

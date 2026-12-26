@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        working-directory: backend
+        run: pip install -r requirements.txt
+      - name: Static check (compile all sources)
+        working-directory: backend
+        run: python -m compileall -q app tests scripts
+      - name: Backend tests (mocked; no MongoDB required)
+        working-directory: backend
+        run: python -m pytest tests -q
+
+  backend-real-mongodb:
+    # Runs only when the MONGODB_TEST_URI secret is configured (Atlas or a
+    # service container). Uses an isolated test database, never production.
+    if: ${{ secrets.MONGODB_TEST_URI != '' }}
+    runs-on: ubuntu-latest
+    env:
+      MONGODB_TEST_URI: ${{ secrets.MONGODB_TEST_URI }}
+      MONGODB_TEST_DATABASE_NAME: careerpilot_test
+      RUN_MONGODB_INTEGRATION_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        working-directory: backend
+        run: pip install -r requirements.txt
+      - name: Real MongoDB integration tests
+        working-directory: backend
+        run: python -m pytest tests/test_real_mongodb_integration.py -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Typecheck
+        working-directory: frontend
+        run: npx tsc -b
+      - name: Vitest
+        working-directory: frontend
+        run: npm test
+      - name: Production build
+        working-directory: frontend
+        run: npm run build
+
+  e2e:
+    # Browser tests need a reachable MongoDB for the backend webServer.
+    # Skipped (green) when the secret is absent; never runs against prod data
+    # because backend/.env in CI points at the test URI/database below.
+    if: ${{ secrets.MONGODB_TEST_URI != '' }}
+    runs-on: ubuntu-latest
+    env:
+      MONGODB_URI: ${{ secrets.MONGODB_TEST_URI }}
+      MONGODB_TEST_URI: ${{ secrets.MONGODB_TEST_URI }}
+      MONGODB_TEST_DATABASE_NAME: careerpilot_test
+      DATABASE_NAME: careerpilot_test
+      JWT_SECRET: ci-ephemeral-secret-for-e2e-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install backend dependencies
+        working-directory: backend
+        run: pip install -r requirements.txt
+      - name: Seed test database
+        working-directory: backend
+        run: python -m app.database.seed
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Run Playwright E2E
+        working-directory: frontend
+        run: npm run test:e2e
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: frontend/playwright-report
+          retention-days: 7

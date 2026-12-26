@@ -1,0 +1,6 @@
+flowchart LR
+  I[Initial state<br/>dsa_completed, mock_interview] --> BFS{BFS over<br/>state space}
+  A1[complete_dsa<br/>pre: none · add: dsa_completed] --> BFS
+  A2[become_interview_ready<br/>pre: dsa + mock · add: interview_ready] --> BFS
+  BFS -->|goal reached| P[Plan: complete_dsa -> become_interview_ready]
+  BFS -->|exhausted| U[Unreachable + reason]

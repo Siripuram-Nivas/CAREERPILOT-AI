@@ -1,0 +1,9 @@
+sequenceDiagram
+  participant B as Browser
+  participant F as FastAPI (scoring engine)
+  participant M as MongoDB
+  B->>F: POST /recommendations (Bearer)
+  F->>M: load own profile + active careers + skills
+  F->>F: rank careers (skill/preference/evidence)
+  F->>M: persist recommendation_history (owner)
+  F-->>B: ranked recommendations + breakdown + explanation factors

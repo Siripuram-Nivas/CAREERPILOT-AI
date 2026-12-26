@@ -1,0 +1,13 @@
+sequenceDiagram
+  participant B as Browser (React)
+  participant F as FastAPI
+  participant M as MongoDB
+  B->>F: POST /auth/login (credentials)
+  F->>M: verify bcrypt hash
+  F-->>B: access JWT (JSON) + Set-Cookie HttpOnly refresh
+  B->>F: GET /profile (Bearer access + cookie)
+  F-->>B: 200 profile (access <15min)
+  B->>F: API call after expiry -> 401
+  B->>F: POST /auth/refresh (cookie + CSRF header)
+  F-->>B: new access JWT + rotated cookie
+  B->>F: retry original request once

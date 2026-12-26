@@ -1,0 +1,18 @@
+flowchart LR
+  subgraph Client["React SPA (Vite, TypeScript)"]
+    UI[Pages + TanStack Query]
+    AC[apiClient + AuthContext]
+  end
+  subgraph API["FastAPI backend (Python 3.12)"]
+    R[REST routes /api/v1]
+    S[Services<br/>profile · roadmap · scheduling<br/>analytics · assessment · refresh]
+    AI[AI engines<br/>scoring · BFS/A* · minimax<br/>inference · planner · bayesian · ML]
+    RAG[LangChain RAG<br/>TF-IDF + Chroma retrieval]
+  end
+  Mongo[(MongoDB Atlas<br/>users · profiles · careers<br/>roadmaps · assessments…)]
+  Chroma[(Chroma persistent<br/>vector store)]
+  UI --> AC -->|HTTPS JSON + HttpOnly cookie| R
+  R --> S --> AI
+  S --> RAG
+  S --> Mongo
+  RAG --> Chroma

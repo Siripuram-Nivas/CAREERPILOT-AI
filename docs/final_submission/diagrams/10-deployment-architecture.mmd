@@ -1,0 +1,10 @@
+flowchart LR
+  subgraph Host["Hosting (operator-provisioned, not yet deployed)"]
+    NG[nginx<br/>frontend build + SPA fallback]
+    BE[uvicorn backend<br/>container or process]
+    VOL[(Chroma volume<br/>/data/chroma)]
+    NG -->|"/api/ proxy (same-origin recommended)"| BE
+    BE --> VOL
+  end
+  BE -->|TLS (mongodb+srv)| Atlas[(MongoDB Atlas<br/>careerpilot DB)]
+  NG -.->|VITE_API_BASE_URL if split-origin| BE

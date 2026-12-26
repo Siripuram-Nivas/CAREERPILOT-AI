@@ -1,0 +1,30 @@
+# CareerPilot AI backend dependencies (versions verified in the development environment)
+fastapi==0.168.4
+uvicorn==0.58.0
+pydantic==2.14.4
+pymongo==4.20.3
+motor==3.7.1
+bcrypt==5.1.0
+PyJWT==2.15.1
+python-dotenv==1.2.4
+
+# Used by existing AI engine modules
+numpy==2.5.5
+scikit-learn==1.10.0
+
+# Test dependencies
+pytest==9.2.0
+httpx==0.29.0
+
+# RAG / LangChain (Phase 7) — installed with --no-deps on Python 3.15 plus
+# explicit transitive deps below (pandas wheel build issue); see RAG_ARCHITECTURE.md
+langchain-core==1.9.6
+langchain-chroma==1.2.0
+langchain-text-splitters==1.2.0
+langchain-openai==1.8.11
+langchain-protocol==0.0.22
+chromadb==1.5.9
+openai==3.76.1
+tiktoken==0.14.0
+pypdf==7.4.2
+pandas==3.1.2

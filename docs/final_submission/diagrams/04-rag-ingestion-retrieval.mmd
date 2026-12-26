@@ -1,0 +1,15 @@
+flowchart LR
+  subgraph Ingest["Ingestion (offline/admin)"]
+    D[Curated docs + seed careers/skills + drop-ins] --> C[Clean + section-chunk]
+    C --> E[TF-IDF embed]
+    E --> V[(Chroma persistent)]
+  end
+  subgraph Query["Query (Coach chat)"]
+    Q[User question] --> R[Retrieve top-k cosine]
+    R --> G{Relevance gate}
+    G -->|low| A[Insufficient-evidence abstention]
+    G -->|ok| P[Prompt: untrusted context + deterministic facts]
+    P --> Gen[Extractive / OpenAI generation]
+    Gen --> S[Answer + genuine sources]
+  end
+  V --> R
