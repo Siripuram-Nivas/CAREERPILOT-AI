@@ -24,23 +24,37 @@ jobs:
         run: python -m pytest tests -q
 
   backend-real-mongodb:
-    # Runs only when the MONGODB_TEST_URI secret is configured (Atlas or a
-    # service container). Uses an isolated test database, never production.
-    if: ${{ secrets.MONGODB_TEST_URI != '' }}
+    # NOTE: `secrets` is not available in job-level `if:` (that made the whole
+    # workflow fail to load in Phase 10). Gate via a step output instead.
+    # Runs only when the MONGODB_TEST_URI secret is configured; isolated test DB.
     runs-on: ubuntu-latest
     env:
       MONGODB_TEST_URI: ${{ secrets.MONGODB_TEST_URI }}
       MONGODB_TEST_DATABASE_NAME: careerpilot_test
       RUN_MONGODB_INTEGRATION_TESTS: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - id: gate
+        env:
+          MONGODB_TEST_URI: ${{ secrets.MONGODB_TEST_URI }}
+        run: |
+          if [ -z "$MONGODB_TEST_URI" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::MONGODB_TEST_URI secret not set — skipping real-MongoDB job"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.gate.outputs.configured == 'true'
+        uses: actions/checkout@v4
+      - if: steps.gate.outputs.configured == 'true'
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install backend dependencies
+      - if: steps.gate.outputs.configured == 'true'
+        name: Install backend dependencies
         working-directory: backend
         run: pip install -r requirements.txt
-      - name: Real MongoDB integration tests
+      - if: steps.gate.outputs.configured == 'true'
+        name: Real MongoDB integration tests
         working-directory: backend
         run: python -m pytest tests/test_real_mongodb_integration.py -q
 
@@ -68,9 +82,7 @@ jobs:
 
   e2e:
     # Browser tests need a reachable MongoDB for the backend webServer.
-    # Skipped (green) when the secret is absent; never runs against prod data
-    # because backend/.env in CI points at the test URI/database below.
-    if: ${{ secrets.MONGODB_TEST_URI != '' }}
+    # Skipped (green) when the secret is absent; uses an isolated test DB.
     runs-on: ubuntu-latest
     env:
       MONGODB_URI: ${{ secrets.MONGODB_TEST_URI }}
@@ -79,32 +91,50 @@ jobs:
       DATABASE_NAME: careerpilot_test
       JWT_SECRET: ci-ephemeral-secret-for-e2e-only
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - id: gate
+        env:
+          MONGODB_TEST_URI: ${{ secrets.MONGODB_TEST_URI }}
+        run: |
+          if [ -z "$MONGODB_TEST_URI" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::MONGODB_TEST_URI secret not set — skipping E2E job"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.gate.outputs.configured == 'true'
+        uses: actions/checkout@v4
+      - if: steps.gate.outputs.configured == 'true'
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - if: steps.gate.outputs.configured == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Install backend dependencies
+      - if: steps.gate.outputs.configured == 'true'
+        name: Install backend dependencies
         working-directory: backend
         run: pip install -r requirements.txt
-      - name: Seed test database
+      - if: steps.gate.outputs.configured == 'true'
+        name: Seed test database
         working-directory: backend
         run: python -m app.database.seed
-      - name: Install frontend dependencies
+      - if: steps.gate.outputs.configured == 'true'
+        name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
-      - name: Install Playwright Chromium
+      - if: steps.gate.outputs.configured == 'true'
+        name: Install Playwright Chromium
         working-directory: frontend
         run: npx playwright install --with-deps chromium
-      - name: Run Playwright E2E
+      - if: steps.gate.outputs.configured == 'true'
+        name: Run Playwright E2E
         working-directory: frontend
         run: npm run test:e2e
-      - name: Upload Playwright report
-        if: always()
+      - if: always() && steps.gate.outputs.configured == 'true'
+        name: Upload Playwright report
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
