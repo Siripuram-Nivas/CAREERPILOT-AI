@@ -58,3 +58,40 @@ def test_real_llm_generation_when_configured():
     result = answer_question("What prerequisites do I need before learning React?")
     assert result["generation_mode"] == "llm"
     assert result["sources"]
+
+
+def test_secure_cookie_flags_when_configured(client, fake_db, monkeypatch):
+    """With COOKIE_SECURE=true the refresh cookie carries Secure+HttpOnly+Path."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "COOKIE_SECURE", True)
+    monkeypatch.setattr(settings, "COOKIE_SAMESITE", "none")
+    resp = client.post(
+        "/api/v1/auth/register",
+        json={"full_name": "Prod Cookie", "email": "prod.cookie@example.com", "password": "SecurePass123"},
+    )
+    assert resp.status_code == 201
+    set_cookie = resp.headers.get("set-cookie", "")
+    assert "cp_refresh_token=" in set_cookie
+    assert "HttpOnly" in set_cookie
+    assert "Secure" in set_cookie
+    assert "samesite=none" in set_cookie.lower()
+    assert "Path=/api/v1/auth" in set_cookie
+
+
+def test_chroma_persistence_across_reopen(tmp_path, monkeypatch):
+    """Ingest, drop in-process caches, reopen the same store: data survives."""
+    from app.core.config import settings
+    from app.ai_engine.rag.ingest import ingest_all, index_stats, reset_store_cache
+    from app.ai_engine.rag.generation import retrieve
+
+    monkeypatch.setattr(settings, "CHROMA_PERSIST_DIRECTORY", str(tmp_path / "chroma"))
+    reset_store_cache()
+    stats = ingest_all()
+    assert stats["chunks"] > 0
+    reset_store_cache()  # simulate process restart (fresh client objects)
+
+    after = index_stats()
+    assert after["chunks"] == stats["chunks"]
+    hits = retrieve("What prerequisites do I need before learning React?", k=2)
+    assert hits and hits[0]["document_id"]

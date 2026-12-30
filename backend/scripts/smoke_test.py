@@ -48,7 +48,13 @@ def check(name, condition, detail=""):
 def main() -> int:
     s, health = call("GET", "/api/v1/health/live", opener=urllib.request.build_opener())
     check("liveness", s == 200, str(health)[:120])
-    s, ready = call("GET", "/api/v1/health/ready", opener=urllib.request.build_opener())
+    ready = {}
+    s = 0
+    for _ in range(6):  # tolerate cold-start Atlas TLS/DNS on first ping
+        s, ready = call("GET", "/api/v1/health/ready", opener=urllib.request.build_opener())
+        if s == 200 and ready.get("database", {}).get("status") == "connected":
+            break
+        time.sleep(2)
     check("readiness (db connected)", s == 200 and ready.get("database", {}).get("status") == "connected", str(ready)[:200])
 
     email = f"smoke.{int(time.time())}@example.com"

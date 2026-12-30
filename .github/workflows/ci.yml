@@ -110,3 +110,24 @@ jobs:
           name: playwright-report
           path: frontend/playwright-report
           retention-days: 7
+
+  docker:
+    # Build verification only (no push). GitHub runners provide Docker even
+    # when the dev machine does not. The backend container starts with a
+    # dummy Mongo URI in degraded mode; liveness must still answer.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build backend image
+        run: docker build -t careerpilot-backend ./backend
+      - name: Build frontend image
+        run: docker build -t careerpilot-frontend ./frontend
+      - name: Smoke backend container liveness
+        run: |
+          docker run -d --name cp-backend -p 8000:8000 -e JWT_SECRET=ci-only-secret careerpilot-backend
+          for i in $(seq 1 30); do
+            if curl -fs http://127.0.0.1:8000/api/v1/health/live; then exit 0; fi
+            sleep 2
+          done
+          docker logs cp-backend
+          exit 1

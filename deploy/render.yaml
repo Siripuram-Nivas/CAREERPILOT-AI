@@ -1,0 +1,32 @@
+# Render Blueprint (EXAMPLE — not applied; no Render account configured).
+# Backend: Docker web service + persistent disk for Chroma (single instance).
+# Frontend: separate static site/service pointing at the backend URL, or
+# serve the built frontend from any static host with SPA fallback.
+services:
+  - type: web
+    name: careerpilot-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/v1/health/live
+    envVars:
+      - key: CHROMA_PERSIST_DIRECTORY
+        value: /data/chroma
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_SAMESITE
+        value: none
+      - key: MONGODB_URI
+        sync: false
+      - key: DATABASE_NAME
+        value: careerpilot
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
+      - key: ADMIN_API_KEY
+        sync: false
+    disk:
+      name: chroma-data
+      mountPath: /data/chroma
+      sizeGB: 5
