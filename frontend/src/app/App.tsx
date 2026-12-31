@@ -1,11 +1,11 @@
 import { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { AppLayout, ProtectedRoute } from '../components/layout';
-import { LoginPage, RegisterPage } from '../pages/AuthPages';
+import { AppLayout } from '../components/layout';
 import { LoadingState } from '../components/common';
 
 // Phase 6 performance: route-level code splitting. Auth + shell stay eager;
 // every authenticated page (and Recharts via Analytics) loads on demand.
+const LandingPage = lazy(() => import('../pages/LandingPage'));
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
 const OnboardingPage = lazy(() => import('../pages/ProfilePages').then((m) => ({ default: m.OnboardingPage })));
 const ProfilePage = lazy(() => import('../pages/ProfilePages').then((m) => ({ default: m.ProfilePage })));
@@ -24,16 +24,8 @@ export default function App() {
   return (
     <Suspense fallback={<div className="p-6"><LoadingState label="Loading page" /></div>}>
       <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
-        <Route
-          element={
-            <ProtectedRoute>
-              <AppLayout />
-            </ProtectedRoute>
-          }
-        >
-          <Route index element={<Navigate to="/dashboard" replace />} />
+        <Route path="/" element={<LandingPage />} />
+        <Route element={<AppLayout />}>
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/onboarding" element={<OnboardingPage />} />
           <Route path="/profile" element={<ProfilePage />} />

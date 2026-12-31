@@ -107,31 +107,217 @@ def build_prompt(message: str, chunks: List[Dict[str, Any]], profile_facts: List
     )
 
 
+# ---------------------------------------------------------------------------
+# Display sanitation (Phase 14)
+#
+# Retrieved chunks are raw corpus text: markdown headings/tables, JSON-ish
+# examples, seed-data list lines ("- React (react): reach intermediate,
+# weight 8, prerequisites: ...") and internal field names can all leak into
+# an extractive answer verbatim. The helpers below convert evidence into
+# readable sentences and drop anything that is not presentable to a student:
+# internal identifiers, file paths, code/dict representations, table rows and
+# heading fragments without sentence punctuation. Sources and technical
+# metadata travel in their own API fields — never inside the answer text.
+# ---------------------------------------------------------------------------
+
+_INTERNAL_SNIPPETS = (
+    "learning_tasks",
+    "required_skills",
+    "skill_proficiency",
+    "prerequisite_skills",
+    "document_id",
+    "chunk_id",
+    "source_path",
+    "tfidf_vectorizer",
+    "mongodb+srv",
+    "retrieval_status",
+    "generation_mode",
+    "llm_provider",
+    "documents_retrieved",
+    "target_career",
+)
+
+_FILE_NAME_RE = re.compile(r"\b[\w./-]+\.(md|txt|py|pkl|json|ya?ml)\b", re.I)
+_DICT_RE = re.compile(r"\{|\}|\"[a-zA-Z_]+\":\s*\"|=\s*\"[^\"]*\"|^\s*query\s*=|[a-zA-Z_][\w.]*\s*=")
+_TABLE_RE = re.compile(r"^\s*\|")
+
+# Seed career documents render requirements as:
+#   "- React (react): reach intermediate, weight 8, prerequisites: html, css"
+_REQUIREMENT_LINE_RE = re.compile(
+    r"^(.+?)\s*\([^)]+\)\s*:\s*reach\s+(\w+)(?:\s*,\s*weight\s+[\d.]+)?(?:\s*,\s*prerequisites?\s*:\s*(.+))?$",
+    re.I,
+)
+
+
+def _is_internal_fragment(text: str) -> bool:
+    low = text.lower()
+    if any(token in low for token in _INTERNAL_SNIPPETS):
+        return True
+    if _FILE_NAME_RE.search(text) or _DICT_RE.search(text) or _TABLE_RE.search(text):
+        return True
+    if "|" in text or "```" in text:
+        return True
+    # API-schema/type-annotation lines from design docs are not student guidance.
+    if re.search(r"\b(optional|string|integer|boolean|array)\b\s*\(", low) or 'e.g., "' in text:
+        return True
+    return False
+
+
+def _clean_sentence(raw: str) -> Optional[str]:
+    """Normalize one raw fragment into a presentable sentence, or None to drop it."""
+    text = re.sub(r"\s+", " ", raw).strip()
+    text = re.sub(r"^\s*(?:#{1,6}\s+|[-*+>]\s+|\d+[.)]\s+)", "", text).strip()
+    text = text.replace("**", "").replace("`", "").strip(" -*#")
+
+    # Rewrite seed requirement list lines into a natural statement.
+    match = _REQUIREMENT_LINE_RE.match(text)
+    if match:
+        name, level, prereqs = match.group(1).strip(), match.group(2).strip(), (match.group(3) or "").strip()
+        text = f"{name} requires {level} proficiency"
+        if prereqs and prereqs.lower() not in {"none", "none."}:
+            text += f"; its prerequisites are {prereqs.rstrip('.')}"
+        text += "."
+
+    if _is_internal_fragment(text):
+        return None
+
+    # Drop heading fragments and other non-sentences: a presentable fragment
+    # either ends a sentence or is a "Label: value" list statement. A trailing
+    # colon with nothing after it is a heading/index fragment, not a statement.
+    if text.rstrip().endswith(":"):
+        return None
+    # Example questions from design docs ("Why was X recommended?") are not answers.
+    if text.rstrip().endswith("?"):
+        return None
+    if not re.search(r"[.!?]$", text) and ":" not in text:
+        return None
+    if len(text) < 30 or len(text.split()) < 5:
+        return None
+    if not re.search(r"[.!?:]$", text):
+        text += "."
+    return text
+
+
 def _sentences(text: str) -> List[str]:
     parts = re.split(r"(?<=[.!?])\s+|\n+", text)
-    return [p.strip(" -*#") for p in parts if len(p.strip()) > 25]
+    cleaned: List[str] = []
+    seen: set = set()
+    for part in parts:
+        sentence = _clean_sentence(part)
+        if sentence is None:
+            continue
+        key = re.sub(r"[^a-z0-9 ]", "", sentence.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append(sentence)
+    return cleaned
 
 
-def _extractive_answer(message: str, chunks: List[Dict[str, Any]]) -> str:
-    terms = {w for w in re.findall(r"[a-z0-9#+.-]{3,}", message.lower())}
-    picked: List[str] = []
-    for chunk in chunks:
-        scored = []
-        for sentence in _sentences(chunk["content"]):
+def _sanitize_display_text(text: str) -> str:
+    """Strip internal/debug lines from any generated text (LLM or mock path)."""
+    kept: List[str] = []
+    for line in str(text).splitlines():
+        if re.match(r"^\s*Sources\s*:", line):
+            break  # sources travel in their own field, not the answer text
+        if _is_internal_fragment(line) or _TABLE_RE.search(line):
+            continue
+        kept.append(line.rstrip())
+    return "\n".join(kept).strip()
+
+
+def _relevant_profile_facts(message: str, profile_facts: List[str]) -> List[str]:
+    """Profile facts are shown only when they share vocabulary with the question."""
+    terms = {w for w in re.findall(r"[a-z0-9+-]{4,}", message.lower())}
+    relevant: List[str] = []
+    for fact in profile_facts:
+        fact_terms = set(re.findall(r"[a-z0-9+-]{4,}", fact.lower()))
+        if terms & fact_terms:
+            relevant.append(fact)
+    return relevant[:2]
+
+
+_QUESTION_STOPWORDS = {
+    "what", "how", "need", "should", "before", "after", "which", "when", "where",
+    "does", "can", "you", "tell", "explain", "please", "give", "list", "show",
+    "about", "with", "from", "that", "this", "will", "would",
+}
+
+
+def _extractive_answer_with_sources(
+    message: str, chunks: List[Dict[str, Any]], profile_facts: Optional[List[str]] = None
+) -> tuple:
+    """Compose a clean student-facing answer plus the chunk indices it used.
+
+    Returns ('', []) when no presentable evidence survives cleaning/scoring.
+    """
+    terms = {w for w in re.findall(r"[a-z0-9#+.-]{3,}", message.lower())} - _QUESTION_STOPWORDS
+    # Named entities in the question (React, Full Stack Developer, Data
+    # Analyst...) are the strongest relevance signal: a sentence about React
+    # should beat one that merely shares the word "learning".
+    entities = {
+        w.lower()
+        for w in re.findall(r"\b[A-Z][a-zA-Z0-9+#.-]{2,}\b", message)
+        if w.lower() not in _QUESTION_STOPWORDS and w.lower() not in {"what", "how", "why", "when", "where", "which"}
+    }
+    scored: List[tuple] = []
+    for chunk_index, chunk in enumerate(chunks):
+        title_low = str(chunk.get("title", "")).lower()
+        chunk_boost = 2.0 * sum(1 for e in entities if e in title_low)
+        for sentence in _sentences(chunk.get("content", "")):
             low = sentence.lower()
             score = sum(1 for t in terms if t in low)
-            scored.append((score, sentence))
-        scored.sort(key=lambda x: -x[0])
-        for _score, sentence in scored[:2]:
-            if sentence not in picked:
-                picked.append(sentence)
+            score += 2.0 * sum(1 for e in entities if e in low)
+            score += chunk_boost
+            # Prefer complete, moderately-sized statements over long dumps.
+            if 40 <= len(sentence) <= 240:
+                score += 0.5
+            scored.append((score, chunk_index, sentence))
+    scored.sort(key=lambda item: (-item[0], item[1]))
+
+    # Only near-best query overlap counts as relevant evidence; a sentence
+    # sharing a single generic term with the question is not an answer.
+    if scored:
+        best = scored[0][0]
+        min_score = 1 if best < 2 else best - 1
+        scored = [item for item in scored if item[0] >= min_score]
+
+    picked: List[str] = []
+    used_indices: List[int] = []
+    seen: set = set()
+    per_chunk: Dict[int, int] = {}
+    for _score, chunk_index, sentence in scored:
+        if per_chunk.get(chunk_index, 0) >= 2:
+            continue
+        key = re.sub(r"[^a-z0-9 ]", "", sentence.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        picked.append(sentence)
+        if chunk_index not in used_indices:
+            used_indices.append(chunk_index)
+        per_chunk[chunk_index] = per_chunk.get(chunk_index, 0) + 1
         if len(picked) >= 4:
             break
+
     if not picked:
-        picked = [c["content"][:280] for c in chunks[:2]]
-    body = " ".join(picked[:4])
-    sources = "; ".join(sorted({f"{c['title']} § {c['section']}" for c in chunks[:3]}))
-    return f"{body}\n\nSources: {sources}"
+        return "", []
+
+    sections = ["Based on the knowledge base:", ""]
+    sections += [f"- {sentence}" for sentence in picked]
+
+    facts = _relevant_profile_facts(message, profile_facts or [])
+    if facts:
+        sections += ["", "From your profile:", ""]
+        sections += [f"- {fact}" for fact in facts]
+
+    return "\n".join(sections), used_indices
+
+
+def _extractive_answer(message: str, chunks: List[Dict[str, Any]], profile_facts: Optional[List[str]] = None) -> str:
+    """Backward-compatible str-only wrapper around _extractive_answer_with_sources."""
+    text, _used = _extractive_answer_with_sources(message, chunks, profile_facts)
+    return text
 
 
 def _sources_payload(chunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -161,8 +347,12 @@ def answer_question(
     """Retrieve + generate. `llm_caller(prompt)->str` is injectable for tests."""
     profile_facts = profile_facts or []
     top_k = k or int(getattr(settings, "RAG_TOP_K", 4) or 4)
-    chunks = retrieve(message, k=top_k, category=category)
-    relevant = [c for c in chunks if c["score"] >= MIN_RELEVANCE]
+    # Retrieve a wider candidate pool for extractive selection (the best
+    # sentence often sits just outside the top-k chunks); the LLM paths and
+    # the reported sources stay capped at top_k.
+    chunks = retrieve(message, k=top_k * 2, category=category)
+    relevant_all = [c for c in chunks if c["score"] >= MIN_RELEVANCE]
+    relevant = relevant_all[:top_k]
     sources = _sources_payload(relevant)
 
     if not relevant:
@@ -182,7 +372,7 @@ def answer_question(
     provider = (settings.LLM_PROVIDER or "local").lower()
     if llm_caller is not None:
         prompt = build_prompt(message, relevant, profile_facts)
-        text = llm_caller(prompt)
+        text = _sanitize_display_text(llm_caller(prompt))
         return {
             "response": text,
             "sources": sources,
@@ -204,7 +394,7 @@ def answer_question(
             )
             prompt = build_prompt(message, relevant, profile_facts)
             result = llm.invoke([SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)])
-            text = getattr(result, "content", str(result))
+            text = _sanitize_display_text(getattr(result, "content", str(result)))
             return {
                 "response": text,
                 "sources": sources,
@@ -228,11 +418,33 @@ def answer_question(
                 "documents_retrieved": len(relevant),
             }
 
+    extractive, used_indices = _extractive_answer_with_sources(
+        message, relevant_all, profile_facts=profile_facts
+    )
+    if not extractive:
+        # Evidence retrieved but nothing presentable survived cleaning: abstain
+        # honestly instead of showing raw fragments.
+        return {
+            "response": (
+                "I could not find relevant information in the CareerPilot knowledge base "
+                "for that question. Try asking about a specific career, skill, prerequisite "
+                "or roadmap topic covered by the knowledge base."
+            ),
+            "sources": [],
+            "retrieval_status": "insufficient_evidence",
+            "generation_mode": "extractive",
+            "llm_provider": "none",
+            "documents_retrieved": 0,
+        }
+
+    # Reported sources are the chunks that actually contributed sentences,
+    # so the source list always supports the visible answer.
+    used_chunks = [relevant_all[i] for i in used_indices][:top_k]
     return {
-        "response": _extractive_answer(message, relevant),
-        "sources": sources,
+        "response": extractive,
+        "sources": _sources_payload(used_chunks),
         "retrieval_status": "ok",
         "generation_mode": "extractive",
         "llm_provider": "none",
-        "documents_retrieved": len(relevant),
+        "documents_retrieved": len(used_chunks),
     }

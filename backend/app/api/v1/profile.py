@@ -19,6 +19,7 @@ from app.schemas.common import ApiResponse
 from app.schemas.profile import ProfileCompletion, ProfileOut, ProfileUpdate
 from app.services.profile_service import (
     apply_profile_update,
+    build_new_profile_document,
     compute_profile_completion,
     get_profile_document,
     profile_to_public,
@@ -41,10 +42,13 @@ async def get_profile(
     """Get the authenticated student's profile (ownership enforced by JWT)."""
     profile = await get_profile_document(db, current_user)
     if profile is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Profile not found",
-        )
+        if current_user.get("is_guest"):
+            profile = build_new_profile_document(current_user)
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Profile not found",
+            )
     return {
         "success": True,
         "data": profile_to_public(profile, current_user).model_dump(),

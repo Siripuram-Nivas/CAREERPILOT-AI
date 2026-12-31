@@ -35,6 +35,17 @@ def test_registration_creates_profile_retrievable_with_jwt(client):
     assert "_id" not in profile
 
 
+def test_guest_get_profile_returns_empty_profile_without_registration(client):
+    resp = client.get("/api/v1/profile")
+
+    assert resp.status_code == 200
+    profile = resp.json()["data"]
+    assert profile["full_name"] == "Student"
+    assert profile["email"] == "student@careerpilot.local"
+    assert profile["college"] == ""
+    assert profile["technical_skills"] == []
+
+
 def test_profile_requires_authentication(client):
     for method in ("get", "put", "patch"):
         if method == "get":

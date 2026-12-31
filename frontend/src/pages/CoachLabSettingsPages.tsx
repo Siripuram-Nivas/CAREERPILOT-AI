@@ -6,12 +6,63 @@ import { aiLabApi } from '../services/api/aiLabApi';
 import { careerApi } from '../services/api/careerApi';
 import { profileApi } from '../services/api/profileApi';
 import { ApiError } from '../services/api/client';
-import { useAuth } from '../context/AuthContext';
 import {
   Badge, Button, EmptyState, ErrorState, Field, Input, LoadingState, PageHeader, Select, Textarea,
 } from '../components/common';
 
-interface ChatMsg { role: 'user' | 'assistant'; text: string; meta?: string; sources?: Array<{ title: string; section: string; relevance_score: number }> }
+interface ChatMsg { role: 'user' | 'assistant'; text: string; sources?: Array<{ title: string; section: string; relevance_score: number }> }
+
+/** Render a coach answer as readable paragraphs/bullets. Technical metadata
+ * (retrieval_status, generation_mode, scores) lives in the API response
+ * fields for developers — it is never rendered as assistant text. A trailing
+ * "Sources: ..." line from older responses is stripped defensively. */
+function AssistantText({ text }: { text: string }) {
+  const cleaned = text.replace(/\n*Sources\s*:[\s\S]*$/, '').trim();
+  const lines = cleaned.split('\n');
+  const blocks: React.ReactNode[] = [];
+  let bullets: string[] = [];
+  const flushBullets = (key: string) => {
+    if (bullets.length) {
+      blocks.push(
+        <ul key={key} className="list-disc space-y-1 pl-5">
+          {bullets.map((b, i) => (
+            <li key={i}>{b}</li>
+          ))}
+        </ul>,
+      );
+      bullets = [];
+    }
+  };
+  lines.forEach((line, i) => {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      flushBullets(`b-${i}`);
+      return;
+    }
+    if (trimmed.startsWith('- ')) {
+      bullets.push(trimmed.slice(2));
+      return;
+    }
+    flushBullets(`b-${i}`);
+    if (trimmed.startsWith('## ')) {
+      blocks.push(
+        <p key={i} className="font-semibold">
+          {trimmed.slice(3)}
+        </p>,
+      );
+    } else if (trimmed.endsWith(':') && trimmed.length <= 40) {
+      blocks.push(
+        <p key={i} className="mt-1 font-semibold">
+          {trimmed}
+        </p>,
+      );
+    } else {
+      blocks.push(<p key={i}>{trimmed}</p>);
+    }
+  });
+  flushBullets('b-end');
+  return <div className="space-y-2">{blocks}</div>;
+}
 
 /* ---------------- AI Career Coach ---------------- */
 
@@ -35,11 +86,13 @@ export function CareerCoachPage() {
       // Phase 7: grounded chat — backend retrieves knowledge-base evidence and
       // computes profile facts deterministically; sources are genuine index hits.
       const res = await aiCoachApi.chat(text);
-      const meta = `retrieval: ${res.retrieval_status} · generation: ${res.generation_mode} (${res.llm_provider}) · ${res.documents_retrieved} source chunk(s)`;
-      return { text: res.response, meta, sources: res.sources };
+      // Technical metadata (retrieval_status/generation_mode/…) stays in the
+      // API response for developers; only the answer text and its sources
+      // are shown to the student.
+      return { text: res.response, sources: res.sources };
     },
     onSuccess: (res) => {
-      setMessages((m) => [...m, { role: 'assistant', text: res.text, meta: res.meta, sources: res.sources }]);
+      setMessages((m) => [...m, { role: 'assistant', text: res.text, sources: res.sources }]);
     },
     onError: (e) => setError(e instanceof ApiError ? e.message : 'The coach could not answer right now.'),
   });
@@ -73,14 +126,20 @@ export function CareerCoachPage() {
                 {m.role === 'user' ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
               </span>
               <div className={`max-w-[80%] rounded-[16px] px-4 py-3 text-sm ${m.role === 'user' ? 'bg-bg' : 'bg-success/50'}`}>
-                <p className="whitespace-pre-wrap">{m.text}</p>
-                {m.meta && <p className="mt-1 text-[11px] text-muted">{m.meta}</p>}
+                {m.role === 'user' ? (
+                  <p className="whitespace-pre-wrap">{m.text}</p>
+                ) : (
+                  <AssistantText text={m.text} />
+                )}
                 {m.sources && m.sources.length > 0 && (
-                  <ul className="mt-1 list-disc pl-4 text-[11px] text-muted" aria-label="Sources">
-                    {m.sources.map((src, i) => (
-                      <li key={i}>{src.title} § {src.section} (relevance {src.relevance_score})</li>
-                    ))}
-                  </ul>
+                  <div className="mt-3 border-t border-primary/20 pt-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-primary">Sources</p>
+                    <ul className="mt-1 list-disc pl-4 text-[11px] text-muted" aria-label="Sources">
+                      {Array.from(new Map(m.sources.map((s) => [`${s.title} § ${s.section}`, s])).values()).map((src) => (
+                        <li key={`${src.title} § ${src.section}`}>{src.title} § {src.section}</li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
               </div>
             </div>
@@ -438,8 +497,6 @@ export function AILabPage() {
 /* ---------------- Settings ---------------- */
 
 export function SettingsPage() {
-  const { user, logout } = useAuth();
-  const [logoutError, setLogoutError] = useState<string | null>(null);
   return (
     <div>
       <PageHeader title="Settings" subtitle="Account information and preferences. Learning/career preferences are edited in My Profile." />
@@ -447,11 +504,10 @@ export function SettingsPage() {
         <section className="card p-6" aria-labelledby="set-account">
           <h2 id="set-account" className="mb-3 text-lg font-bold">Account</h2>
           <dl className="space-y-2 text-sm">
-            <div className="flex justify-between"><dt className="text-muted">Name</dt><dd className="font-medium">{user?.full_name}</dd></div>
-            <div className="flex justify-between"><dt className="text-muted">Email</dt><dd className="font-medium">{user?.email}</dd></div>
-            <div className="flex justify-between"><dt className="text-muted">Status</dt><dd><Badge tone={user?.is_active ? 'success' : 'error'}>{user?.is_active ? 'Active' : 'Inactive'}</Badge></dd></div>
+            <div className="flex justify-between"><dt className="text-muted">Mode</dt><dd className="font-medium">Guest access</dd></div>
+            <div className="flex justify-between"><dt className="text-muted">Authentication</dt><dd><Badge tone="success">Disabled</Badge></dd></div>
           </dl>
-          <p className="mt-4 text-xs text-muted">Password changes are not supported by the current backend API.</p>
+          <p className="mt-4 text-xs text-muted">No account or password is required.</p>
         </section>
         <section className="card p-6" aria-labelledby="set-prefs">
           <h2 id="set-prefs" className="mb-3 text-lg font-bold">Preferences</h2>
@@ -460,16 +516,7 @@ export function SettingsPage() {
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <a href="/profile" className="rounded-[10px] bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-dark">Edit preferences in profile</a>
-            <Button
-              type="button" variant="danger"
-              onClick={async () => {
-                try { await logout(); } catch { setLogoutError('Logout failed — your local session was cleared anyway.'); }
-              }}
-            >
-              Log out everywhere
-            </Button>
           </div>
-          {logoutError && <p role="alert" className="mt-3 text-sm text-red-700">{logoutError}</p>}
           <p className="mt-4 flex items-start gap-2 text-xs text-muted">
             <FlaskConical className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
             AI Lab and Career Coach work without login on the backend, but live inside the authenticated shell here. No decorative settings are shown.

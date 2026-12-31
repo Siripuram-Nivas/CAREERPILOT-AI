@@ -6,7 +6,6 @@ import { careerApi } from '../services/api/careerApi';
 import { recommendationApi } from '../services/api/recommendationApi';
 import { Badge, Button, Dialog, EmptyState, ErrorState, Input, LoadingState, PageHeader, ProgressBar } from '../components/common';
 import { ApiError } from '../services/api/client';
-import { useAuth } from '../context/AuthContext';
 import type { CareerDetail, CareerSummary, Recommendation } from '../types/api';
 
 /* ---------------- Career Discovery ---------------- */
@@ -180,11 +179,10 @@ function BreakdownBars({ rec }: { rec: Recommendation }) {
 }
 
 export function RecommendationsPage() {
-  const { user } = useAuth();
   const queryClient = useQueryClient();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const historyQ = useQuery({ queryKey: ['recommendations-history'], queryFn: recommendationApi.history, enabled: !!user });
+  const historyQ = useQuery({ queryKey: ['recommendations-history'], queryFn: recommendationApi.history });
   const generate = useMutation({
     mutationFn: () => recommendationApi.generate({}),
     onSuccess: () => {

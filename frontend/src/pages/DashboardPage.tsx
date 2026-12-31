@@ -8,14 +8,12 @@ import { recommendationApi } from '../services/api/recommendationApi';
 import { assessmentApi } from '../services/api/assessmentApi';
 import { careerApi } from '../services/api/careerApi';
 import { Badge, EmptyState, ErrorState, LoadingState, PageHeader, ProgressBar, StatCard } from '../components/common';
-import { useAuth } from '../context/AuthContext';
 import type { AnalyticsData } from '../types/api';
 
 const num = (v: unknown) => (typeof v === 'number' ? v : 0);
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
 export default function DashboardPage() {
-  const { user } = useAuth();
   const profileQ = useQuery({ queryKey: ['profile'], queryFn: profileApi.get });
   const completionQ = useQuery({ queryKey: ['profile-completion'], queryFn: profileApi.completion });
   const dashQ = useQuery({ queryKey: ['analytics-dashboard'], queryFn: analyticsApi.dashboard });
@@ -40,7 +38,7 @@ export default function DashboardPage() {
 
   const profile = profileQ.data;
   const dash = (dashQ.data ?? {}) as AnalyticsData;
-  const firstName = (user?.full_name ?? profile?.full_name ?? 'Student').split(' ')[0];
+  const firstName = (profile?.full_name ?? 'Student').split(' ')[0];
   const targetTitle =
     careersQ.data?.find((c) => c.career_id === profile?.target_career)?.title ?? profile?.target_career ?? null;
   const latestHistory = historyQ.data?.[0];

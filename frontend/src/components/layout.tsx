@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   BarChart3,
   Bot,
@@ -8,7 +8,6 @@ import {
   FlaskConical,
   GraduationCap,
   LayoutDashboard,
-  LogOut,
   Map,
   Menu,
   Settings as SettingsIcon,
@@ -17,7 +16,6 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
 
 export const NAV_ITEMS = [
   { to: '/dashboard', label: 'Overview', icon: LayoutDashboard },
@@ -35,16 +33,7 @@ export const NAV_ITEMS = [
 
 const TITLES: Record<string, string> = Object.fromEntries(NAV_ITEMS.map((i) => [i.to, i.label]));
 
-export function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { user, loading } = useAuth();
-  if (loading) return <div className="p-8 text-sm text-muted">Restoring your session…</div>;
-  if (!user) return <Navigate to="/login" replace />;
-  return <>{children}</>;
-}
-
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
-  const { user, logout } = useAuth();
-  const navigate = useNavigate();
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 px-5 py-6">
@@ -74,19 +63,8 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         ))}
       </nav>
       <div className="border-t border-border px-5 py-4">
-        <p className="truncate text-sm font-semibold text-ink">{user?.full_name || 'Student'}</p>
-        <p className="truncate text-xs text-muted">{user?.email}</p>
-        <button
-          type="button"
-          className="mt-3 inline-flex items-center gap-2 rounded-[10px] px-3 py-2 text-sm font-medium text-red-700 hover:bg-error"
-          onClick={async () => {
-            onNavigate?.();
-            await logout();
-            navigate('/login', { replace: true });
-          }}
-        >
-          <LogOut className="h-4 w-4" aria-hidden /> Logout
-        </button>
+        <p className="truncate text-sm font-semibold text-ink">Student</p>
+        <p className="truncate text-xs text-muted">Guest access</p>
       </div>
     </div>
   );
